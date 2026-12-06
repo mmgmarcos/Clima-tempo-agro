@@ -1,0 +1,84 @@
+bundle:
+  name: lakehouse-clima-agro
+
+variables:
+  catalogo:
+    description: Catálogo do Unity Catalog onde ficam bronze, silver e gold
+    default: clima_agro
+  ufs:
+    description: UFs extraídas e carregadas, separadas por vírgula
+    default: AC,AL,AM,AP,BA,CE,DF,ES,GO,MA,MG,MS,MT,PA,PB,PE,PI,PR,RJ,RN,RO,RR,RS,SC,SE,SP,TO
+
+resources:
+  jobs:
+    pipeline_clima_agro:
+      name: pipeline_clima_agro
+      description: Open-Meteo (projeção climática + previsão do tempo) da API à Gold, para perguntas do agro.
+      max_concurrent_runs: 1          # dois MERGE simultâneos na mesma Silver falhariam
+
+      # Parâmetros do Job: valem para todas as tasks e mudam de uma execução para outra.
+      parameters:
+        - name: catalogo
+          default: ${var.catalogo}
+        - name: ufs
+          default: ${var.ufs}
+        - name: extrair
+          default: "sim"
+        - name: inicio_projecao
+          default: "2026-01-01"
+        - name: fim_projecao
+          default: "2030-12-31"
+
+      tasks:
+        - task_key: setup
+          notebook_task:
+            notebook_path: ./notebooks/00_setup.py
+
+        - task_key: extract
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: ./notebooks/01_extract.py
+
+        # Um notebook só, rodado uma vez por fatia (série, UF). As fatias vêm da extract.
+        - task_key: bronze
+          depends_on:
+            - task_key: extract
+          for_each_task:
+            inputs: "{{tasks.extract.values.fatias}}"
+            concurrency: 4
+            task:
+              task_key: bronze_fatia
+              notebook_task:
+                notebook_path: ./notebooks/02_bronze.py
+                # Parâmetros da task: mudam de uma fatia para outra, por isso não ficam no Job.
+                base_parameters:
+                  serie: "{{input.serie}}"
+                  uf: "{{input.uf}}"
+
+        # As duas Silver gravam em tabelas diferentes: podem rodar ao mesmo tempo.
+        - task_key: silver_projecao
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: ./notebooks/03_silver_projecao.py
+
+        - task_key: silver_previsao
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: ./notebooks/03_silver_previsao.py
+
+        - task_key: gold
+          depends_on:
+            - task_key: silver_projecao
+            - task_key: silver_previsao
+          notebook_task:
+            notebook_path: ./notebooks/04_gold.py
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-ff536a9f-2e3b.cloud.databricks.com
