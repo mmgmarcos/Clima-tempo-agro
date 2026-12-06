@@ -16,6 +16,14 @@ resources:
       description: Open-Meteo (projeção climática + previsão do tempo) da API à Gold, para perguntas do agro.
       max_concurrent_runs: 1          # dois MERGE simultâneos na mesma Silver falhariam
 
+      # Todo dia às 06h de Brasília: a previsão muda a cada dia. A projeção não é pedida de novo
+      # (o arquivo do período já está na landing), então a execução diária só gasta cota com a previsão.
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: America/Sao_Paulo
+        # Sem pause_status aqui: no prod vale o padrão (ativo); no dev o mode: development pausa.
+        # Os dois Jobs gravam nas mesmas tabelas, então não podem rodar juntos.
+
       # Parâmetros do Job: valem para todas as tasks e mudam de uma execução para outra.
       parameters:
         - name: catalogo
@@ -78,7 +86,15 @@ resources:
 
 targets:
   dev:
+    # Para testar: o Job ganha o prefixo [dev <usuário>] e o agendamento fica pausado.
     mode: development
     default: true
     workspace:
       host: https://dbc-ff536a9f-2e3b.cloud.databricks.com
+
+  prod:
+    # O Job de verdade: roda todo dia às 06h, com os notebooks numa pasta só dele.
+    mode: production
+    workspace:
+      host: https://dbc-ff536a9f-2e3b.cloud.databricks.com
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

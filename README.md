@@ -147,13 +147,26 @@ setup ─► extract ─► bronze (for each: 54 fatias, 4 por vez) ─┬─►
 `serie` e `uf` não ficam no nível do Job porque mudam de uma fatia para outra, e um parâmetro do Job
 sobrescreveria o da task. O `max_concurrent_runs: 1` evita dois MERGE simultâneos na mesma Silver.
 
+### Targets e agendamento
+
+| Target | Job | Agendamento | Para quê |
+|---|---|---|---|
+| `dev` (padrão) | `[dev <usuário>] pipeline_clima_agro` | pausado (o `mode: development` pausa) | Testar mudanças |
+| `prod` | `pipeline_clima_agro` | **todo dia às 06h (America/Sao_Paulo)** | Abastecer os analistas com a previsão do dia |
+
+Os dois Jobs gravam no mesmo catálogo. Por isso só o `prod` fica agendado: o `max_concurrent_runs: 1` vale
+para cada Job, e não impede que dois Jobs diferentes rodem ao mesmo tempo. Na execução diária, a projeção não é
+pedida de novo, porque o arquivo do período já está na landing. A cota da API é gasta só com a previsão.
+
 ### Como rodar
 
 ```bash
-databricks bundle validate -p <perfil>
+databricks bundle validate -p <perfil>                 # target dev
 databricks bundle deploy   -p <perfil>
 databricks bundle run pipeline_clima_agro -p <perfil>
 databricks bundle run pipeline_clima_agro -p <perfil> --params ufs=MT,GO,PR,extrair=nao
+
+databricks bundle deploy -t prod -p <perfil>           # Job agendado às 06h
 ```
 
 ## Estrutura
