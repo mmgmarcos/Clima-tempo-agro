@@ -210,8 +210,8 @@ CREATE OR REPLACE TABLE {G}.condicoes_proximos_dias (
   umidade_media_pct       COMMENT 'Umidade relativa média, %',
   chuva_dia_anterior_mm   COMMENT 'Chuva (prevista ou da última previsão) no dia anterior, mm. Nulo se o dia anterior não está na Silver',
   bom_para_colheita       COMMENT 'Resposta: chuva < {COLHEITA_CHUVA_MM} mm, prob. < {COLHEITA_PROB_PCT} %, umidade <= {COLHEITA_UMIDADE_PCT} % e chuva do dia anterior < {COLHEITA_CHUVA_ANT} mm. Nulo se faltar dado',
-  chuva_10d_mm            COMMENT 'Chuva acumulada nos 10 dias que terminam no dia, mm (só com os 10 dias na Silver)',
-  apto_plantio            COMMENT 'chuva_10d_mm >= {PLANTIO_MM_10D}. Nulo se não há 10 dias na Silver',
+  chuva_10d_mm            COMMENT 'Chuva acumulada nos 10 dias que terminam no dia, mm (só quando os 10 dias têm chuva na Silver)',
+  apto_plantio            COMMENT 'chuva_10d_mm >= {PLANTIO_MM_10D}. Nulo se algum dos 10 dias não tem chuva na Silver',
   dq_alertas              COMMENT 'Alertas de qualidade herdados da Silver'
 )
 COMMENT 'O clima está bom para colheita? Condições previstas por município e dia, de hoje em diante. Fonte: silver.previsao_diaria'
@@ -222,7 +222,9 @@ WITH base AS (
          lag(data)     OVER (PARTITION BY cod_ibge ORDER BY data)                      AS data_ant,
          sum(chuva_mm) OVER (PARTITION BY cod_ibge ORDER BY data
                              RANGE BETWEEN INTERVAL 9 DAYS PRECEDING AND CURRENT ROW)  AS chuva_10d,
-         count(*)      OVER (PARTITION BY cod_ibge ORDER BY data
+         -- count(chuva_mm), não count(*): o último dia da previsão vem com chuva nula, e contá-lo
+         -- faria o acumulado de 9 dias passar por um de 10.
+         count(chuva_mm) OVER (PARTITION BY cod_ibge ORDER BY data
                              RANGE BETWEEN INTERVAL 9 DAYS PRECEDING AND CURRENT ROW)  AS dias_10d
   FROM {S}.previsao_diaria p
 ),
